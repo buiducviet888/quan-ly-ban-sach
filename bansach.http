@@ -1,0 +1,6 @@
+@bansach_HostAddress = http://localhost:5019
+
+GET {{bansach_HostAddress}}/api/Sach/
+Accept: application/json
+
+###

@@ -19,12 +19,14 @@ namespace bansach.Controllers
         {
             public int MaSach { get; set; }
             public string TieuDe { get; set; } = null!;
+            public decimal GiaNhap { get; set; }
             public decimal GiaBan { get; set; }
             public decimal? GiaKhuyenMai { get; set; }
             public int SoLuongTon { get; set; }
             public string? MoTa { get; set; }
             public string? AnhBia { get; set; }
             public int? NamXuatBan { get; set; }
+            public bool? DangHienThi { get; set; }
             public List<int> MaTheLoais { get; set; } = new List<int>();
             public List<int> MaTacGias { get; set; } = new List<int>();
         }
@@ -38,12 +40,14 @@ namespace bansach.Controllers
                 .Select(s => new {
                     maSach = s.MaSach,
                     tieuDe = s.TieuDe,
+                    giaNhap = s.GiaNhap,
                     giaBan = s.GiaBan,
                     giaKhuyenMai = s.GiaKhuyenMai,
                     soLuongTon = s.SoLuongTon,
                     moTa = s.MoTa,
                     anhBia = s.AnhBia,
                     namXuatBan = s.NamXuatBan,
+                    dangHienThi = s.DangHienThi,
                     soLuotXem = s.SoLuotXem ?? 0,
                     tenTheLoai = s.TheLoais.Any() ? string.Join(", ", s.TheLoais.Select(tl => tl.TenTheLoai)) : "Chưa phân loại",
                     tenTacGia = s.TacGias.Any() ? string.Join(", ", s.TacGias.Select(tg => tg.TenTacGia)) : "Chưa rõ tác giả",
@@ -105,12 +109,14 @@ namespace bansach.Controllers
             {
                 maSach = sach.MaSach,
                 tieuDe = sach.TieuDe,
+                giaNhap = sach.GiaNhap,
                 giaBan = sach.GiaBan,
                 giaKhuyenMai = sach.GiaKhuyenMai,
                 soLuongTon = sach.SoLuongTon,
                 moTa = sach.MoTa,
                 anhBia = sach.AnhBia,
                 namXuatBan = sach.NamXuatBan,
+                dangHienThi = sach.DangHienThi,
                 soLuotXem = sach.SoLuotXem,
                 tenTheLoai = sach.TheLoais.Any() ? string.Join(", ", sach.TheLoais.Select(tl => tl.TenTheLoai)) : "Chưa phân loại",
                 tenTacGia = sach.TacGias.Any() ? string.Join(", ", sach.TacGias.Select(tg => tg.TenTacGia)) : "Chưa rõ tác giả",
@@ -128,15 +134,22 @@ namespace bansach.Controllers
                 return Unauthorized(new { message = "Bạn không có quyền thực hiện thao tác này!" });
             }
 
+            if (dto.GiaNhap < 0 || dto.GiaBan < 0)
+            {
+                return BadRequest(new { message = "Giá nhập và giá bán không được âm!" });
+            }
+
             var sach = new Sach
             {
                 TieuDe = dto.TieuDe,
+                GiaNhap = dto.GiaNhap,
                 GiaBan = dto.GiaBan,
                 GiaKhuyenMai = dto.GiaKhuyenMai,
                 SoLuongTon = dto.SoLuongTon,
                 MoTa = dto.MoTa,
                 AnhBia = dto.AnhBia,
                 NamXuatBan = dto.NamXuatBan,
+                DangHienThi = dto.DangHienThi ?? true,
                 SoLuotXem = 0
             };
 
@@ -183,6 +196,11 @@ namespace bansach.Controllers
                 return BadRequest(new { message = "Mã sách không khớp!" });
             }
 
+            if (dto.GiaNhap < 0 || dto.GiaBan < 0)
+            {
+                return BadRequest(new { message = "Giá nhập và giá bán không được âm!" });
+            }
+
             var sach = await _context.Saches
                 .Include(s => s.TheLoais)
                 .Include(s => s.TacGias)
@@ -194,12 +212,17 @@ namespace bansach.Controllers
             }
 
             sach.TieuDe = dto.TieuDe;
+            sach.GiaNhap = dto.GiaNhap;
             sach.GiaBan = dto.GiaBan;
             sach.GiaKhuyenMai = dto.GiaKhuyenMai;
             sach.SoLuongTon = dto.SoLuongTon;
             sach.MoTa = dto.MoTa;
             sach.AnhBia = dto.AnhBia;
             sach.NamXuatBan = dto.NamXuatBan;
+            if (dto.DangHienThi.HasValue)
+            {
+                sach.DangHienThi = dto.DangHienThi.Value;
+            }
 
             sach.TheLoais.Clear();
             if (dto.MaTheLoais != null && dto.MaTheLoais.Count > 0)
@@ -232,6 +255,31 @@ namespace bansach.Controllers
             }
 
             return NoContent();
+        }
+
+        [HttpPut("an-hien/{id}")]
+        public async Task<IActionResult> ToggleHienThiSach(int id, [FromQuery] string? vaiTro = null)
+        {
+            if (!string.IsNullOrWhiteSpace(vaiTro) && vaiTro != "QuanLy" && vaiTro != "NhanVien")
+            {
+                return Unauthorized(new { message = "Bạn không có quyền thực hiện thao tác này!" });
+            }
+
+            var sach = await _context.Saches.FindAsync(id);
+            if (sach == null)
+            {
+                return NotFound(new { message = "Không tìm thấy sách!" });
+            }
+
+            sach.DangHienThi = !sach.DangHienThi;
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = sach.DangHienThi ? "Đã hiện sách trở lại!" : "Đã ẩn sách khỏi khách hàng!",
+                maSach = sach.MaSach,
+                dangHienThi = sach.DangHienThi
+            });
         }
 
         [HttpDelete("{id}")]
@@ -268,12 +316,14 @@ namespace bansach.Controllers
                 {
                     maSach = s.MaSach,
                     tieuDe = s.TieuDe,
+                    giaNhap = s.GiaNhap,
                     giaBan = s.GiaBan,
                     giaKhuyenMai = s.GiaKhuyenMai,
                     soLuongTon = s.SoLuongTon,
                     moTa = s.MoTa,
                     anhBia = s.AnhBia,
                     namXuatBan = s.NamXuatBan,
+                    dangHienThi = s.DangHienThi,
                     soLuotXem = s.SoLuotXem ?? 0,
                     tenTheLoai = s.TheLoais.Any() ? string.Join(", ", s.TheLoais.Select(tl => tl.TenTheLoai)) : "Chưa phân loại",
                     tenTacGia = s.TacGias.Any() ? string.Join(", ", s.TacGias.Select(tg => tg.TenTacGia)) : "Chưa rõ tác giả",
@@ -318,6 +368,7 @@ namespace bansach.Controllers
                         moTa = s.MoTa,
                         anhBia = s.AnhBia,
                         namXuatBan = s.NamXuatBan,
+                        dangHienThi = s.DangHienThi,
                         soLuotXem = s.SoLuotXem ?? 0,
                         tenTheLoai = s.TheLoais.Any() ? string.Join(", ", s.TheLoais.Select(tl => tl.TenTheLoai)) : "Chưa phân loại",
                         tenTacGia = s.TacGias.Any() ? string.Join(", ", s.TacGias.Select(tg => tg.TenTacGia)) : "Chưa rõ tác giả",
@@ -344,6 +395,7 @@ namespace bansach.Controllers
                         moTa = s.MoTa,
                         anhBia = s.AnhBia,
                         namXuatBan = s.NamXuatBan,
+                        dangHienThi = s.DangHienThi,
                         soLuotXem = s.SoLuotXem ?? 0,
                         tenTheLoai = s.TheLoais.Any() ? string.Join(", ", s.TheLoais.Select(tl => tl.TenTheLoai)) : "Chưa phân loại",
                         tenTacGia = s.TacGias.Any() ? string.Join(", ", s.TacGias.Select(tg => tg.TenTacGia)) : "Chưa rõ tác giả",
@@ -373,6 +425,7 @@ namespace bansach.Controllers
                     giaKhuyenMai = s.GiaKhuyenMai,
                     soLuongTon = s.SoLuongTon,
                     anhBia = s.AnhBia,
+                    dangHienThi = s.DangHienThi,
                     soLuotXem = s.SoLuotXem ?? 0,
                     tenTheLoai = s.TheLoais.Any() ? string.Join(", ", s.TheLoais.Select(tl => tl.TenTheLoai)) : "",
                     tenTacGia = s.TacGias.Any() ? string.Join(", ", s.TacGias.Select(tg => tg.TenTacGia)) : "",

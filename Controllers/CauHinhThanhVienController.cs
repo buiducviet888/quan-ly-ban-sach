@@ -20,6 +20,9 @@ namespace bansach.Controllers
             public decimal MocDong { get; set; }
             public decimal MocBac { get; set; }
             public decimal MocVang { get; set; }
+            public decimal? PhanTramGiamDong { get; set; }
+            public decimal? PhanTramGiamBac { get; set; }
+            public decimal? PhanTramGiamVang { get; set; }
         }
 
         private async Task<List<MocThanhVienMoRong>> LayTatCaMocAsync()
@@ -31,12 +34,18 @@ namespace bansach.Controllers
                 {
                     MaHang = h.MaHang,
                     TenHang = h.TenHang,
-                    SoTienMoc = h.SoTienMoc
+                    SoTienMoc = h.SoTienMoc,
+                    PhanTramGiamHoaDon = h.PhanTramGiamHoaDon
                 })
                 .ToListAsync();
         }
 
-        private async Task UpsertMocAsync(string maHang, string tenHang, decimal soTienMoc, int thuTuMacDinh)
+        private async Task UpsertMocAsync(
+            string maHang,
+            string tenHang,
+            decimal soTienMoc,
+            int thuTuMacDinh,
+            decimal? phanTramGiamMoi = null)
         {
             var existing = await _context.HangThanhViens
                 .FirstOrDefaultAsync(h => h.MaHang.ToLower() == maHang.ToLower());
@@ -45,6 +54,10 @@ namespace bansach.Controllers
             {
                 existing.TenHang = tenHang;
                 existing.SoTienMoc = soTienMoc;
+                if (phanTramGiamMoi.HasValue)
+                {
+                    existing.PhanTramGiamHoaDon = phanTramGiamMoi.Value;
+                }
             }
             else
             {
@@ -53,7 +66,8 @@ namespace bansach.Controllers
                     MaHang = maHang,
                     TenHang = tenHang,
                     SoTienMoc = soTienMoc,
-                    ThuTu = thuTuMacDinh
+                    ThuTu = thuTuMacDinh,
+                    PhanTramGiamHoaDon = phanTramGiamMoi ?? 0m
                 });
             }
         }
@@ -64,16 +78,19 @@ namespace bansach.Controllers
         {
             var allTiers = await LayTatCaMocAsync();
 
-            var mocDong = allTiers.FirstOrDefault(t => string.Equals(t.MaHang, "Dong", StringComparison.OrdinalIgnoreCase))?.SoTienMoc ?? 0m;
-            var mocBac = allTiers.FirstOrDefault(t => string.Equals(t.MaHang, "Bac", StringComparison.OrdinalIgnoreCase))?.SoTienMoc ?? 0m;
-            var mocVang = allTiers.FirstOrDefault(t => string.Equals(t.MaHang, "Vang", StringComparison.OrdinalIgnoreCase))?.SoTienMoc ?? 0m;
+            var dong = allTiers.FirstOrDefault(t => string.Equals(t.MaHang, "Dong", StringComparison.OrdinalIgnoreCase));
+            var bac = allTiers.FirstOrDefault(t => string.Equals(t.MaHang, "Bac", StringComparison.OrdinalIgnoreCase));
+            var vang = allTiers.FirstOrDefault(t => string.Equals(t.MaHang, "Vang", StringComparison.OrdinalIgnoreCase));
 
             return Ok(new
             {
                 id = 1,
-                mocDong,
-                mocBac,
-                mocVang,
+                mocDong = dong?.SoTienMoc ?? 0m,
+                mocBac = bac?.SoTienMoc ?? 0m,
+                mocVang = vang?.SoTienMoc ?? 0m,
+                phanTramGiamDong = dong?.PhanTramGiamHoaDon ?? 0m,
+                phanTramGiamBac = bac?.PhanTramGiamHoaDon ?? 0m,
+                phanTramGiamVang = vang?.PhanTramGiamHoaDon ?? 0m,
                 ngayCapNhat = DateTime.Now,
                 mocMoRong = allTiers
             });
@@ -93,6 +110,13 @@ namespace bansach.Controllers
                 return BadRequest(new { message = "Mốc chi tiêu phải tăng dần: Đồng <= Bạc <= Vàng!" });
             }
 
+            if ((model.PhanTramGiamDong ?? 0m) < 0 || (model.PhanTramGiamDong ?? 0m) > 100 ||
+                (model.PhanTramGiamBac ?? 0m) < 0 || (model.PhanTramGiamBac ?? 0m) > 100 ||
+                (model.PhanTramGiamVang ?? 0m) < 0 || (model.PhanTramGiamVang ?? 0m) > 100)
+            {
+                return BadRequest(new { message = "Phần trăm giảm hóa đơn phải nằm trong khoảng 0 - 100%!" });
+            }
+
             var allTiers = await LayTatCaMocAsync();
             var extraOnly = allTiers.Where(t =>
                 !string.Equals(t.MaHang, "Dong", StringComparison.OrdinalIgnoreCase) &&
@@ -104,9 +128,9 @@ namespace bansach.Controllers
                 return BadRequest(new { message = "Các mốc mở rộng phải lớn hơn hoặc bằng Mốc Vàng!" });
             }
 
-            await UpsertMocAsync("Dong", "Đồng", model.MocDong, 1);
-            await UpsertMocAsync("Bac", "Bạc", model.MocBac, 2);
-            await UpsertMocAsync("Vang", "Vàng", model.MocVang, 3);
+            await UpsertMocAsync("Dong", "Đồng", model.MocDong, 1, model.PhanTramGiamDong);
+            await UpsertMocAsync("Bac", "Bạc", model.MocBac, 2, model.PhanTramGiamBac);
+            await UpsertMocAsync("Vang", "Vàng", model.MocVang, 3, model.PhanTramGiamVang);
 
             await _context.SaveChangesAsync();
 
@@ -131,6 +155,12 @@ namespace bansach.Controllers
                 return BadRequest(new { message = "Số tiền mốc phải lớn hơn 0!" });
             }
 
+            var phanTramGiam = model.PhanTramGiamHoaDon ?? 0m;
+            if (phanTramGiam < 0 || phanTramGiam > 100)
+            {
+                return BadRequest(new { message = "Phần trăm giảm hóa đơn phải nằm trong khoảng 0 - 100%!" });
+            }
+
             var allTiers = await LayTatCaMocAsync();
             var mocVang = allTiers.FirstOrDefault(t => string.Equals(t.MaHang, "Vang", StringComparison.OrdinalIgnoreCase))?.SoTienMoc ?? 0m;
             if (mocVang > 0 && model.SoTienMoc <= mocVang)
@@ -150,6 +180,7 @@ namespace bansach.Controllers
             {
                 existing.TenHang = tenHang;
                 existing.SoTienMoc = model.SoTienMoc;
+                existing.PhanTramGiamHoaDon = phanTramGiam;
             }
             else
             {
@@ -162,7 +193,8 @@ namespace bansach.Controllers
                     MaHang = maHang,
                     TenHang = tenHang,
                     SoTienMoc = model.SoTienMoc,
-                    ThuTu = maxThuTu + 1
+                    ThuTu = maxThuTu + 1,
+                    PhanTramGiamHoaDon = phanTramGiam
                 });
             }
 
@@ -256,6 +288,7 @@ namespace bansach.Controllers
         public string MaHang { get; set; } = null!;
         public string TenHang { get; set; } = null!;
         public decimal SoTienMoc { get; set; }
+        public decimal PhanTramGiamHoaDon { get; set; }
     }
 
     public class ThemMocDto
@@ -263,5 +296,6 @@ namespace bansach.Controllers
         public string? MaHang { get; set; }
         public string TenHang { get; set; } = null!;
         public decimal SoTienMoc { get; set; }
+        public decimal? PhanTramGiamHoaDon { get; set; }
     }
 }

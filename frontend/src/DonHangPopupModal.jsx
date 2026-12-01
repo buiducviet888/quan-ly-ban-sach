@@ -2,12 +2,24 @@
     selectedStatusTitle,
     onClose,
     orders = [],
-    userList = []
+    userList = [],
+    sachList = []
 }) {
     if (!selectedStatusTitle) return null;
 
+    const isGiaVonOnly = selectedStatusTitle === 'GIA_VON';
+    const isLoiNhuanOnly = selectedStatusTitle === 'LOI_NHUAN';
+    const isSingleMetricMode = isGiaVonOnly || isLoiNhuanOnly;
+
     const userByIdMap = Object.fromEntries(
         userList.map(u => [u.maNguoiDung || u.MaNguoiDung, u.hoTen || u.HoTen])
+    );
+
+    const sachImportByIdMap = Object.fromEntries(
+        sachList.map(s => [
+            s.maSach || s.MaSach,
+            Number(s.giaNhap ?? s.GiaNhap ?? 0)
+        ])
     );
 
     const getTenKhachCuaDon = (o) =>
@@ -26,11 +38,38 @@
         userByIdMap[o.maNhanVien || o.MaNhanVien] ||
         ((o.loaiDonHang || o.LoaiDonHang) === 'ONLINE' ? 'Đơn Online' : '—');
 
+    const getGiaVonCuaDon = (o) => {
+        const items = o.chiTietDonHangs || o.ChiTietDonHangs || o.chitietdonhangs || [];
+        return items.reduce((sum, item) => {
+            const soLuong = Number(item.soLuong ?? item.SoLuong ?? item.soluong ?? 0);
+            const maSach = item.maSach ?? item.MaSach ?? item.masach;
+            const rawGiaNhap = item.giaNhap ?? item.GiaNhap;
+            const donGiaNhap = rawGiaNhap !== undefined && rawGiaNhap !== null
+                ? Number(rawGiaNhap)
+                : (sachImportByIdMap[maSach] ?? 0);
+            return sum + (soLuong * donGiaNhap);
+        }, 0);
+    };
+
+    const modalTitle = isGiaVonOnly
+        ? '🧾 Chi Tiết Giá Vốn Theo Đơn Hàng'
+        : isLoiNhuanOnly
+            ? '💹 Chi Tiết Lợi Nhuận Theo Đơn Hàng'
+            : `📦 Chi Tiết Danh Sách Đơn Hàng (${selectedStatusTitle})`;
+
+    const totalMetricValue = orders.reduce((sum, o) => {
+        const tongTien = Number(o.tongTien ?? o.TongTien ?? 0);
+        const giaVon = getGiaVonCuaDon(o);
+        if (isGiaVonOnly) return sum + giaVon;
+        if (isLoiNhuanOnly) return sum + (tongTien - giaVon);
+        return sum + tongTien;
+    }, 0);
+
     return (
         <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1100 }}>
             <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '10px', width: '1050px', maxWidth: '95vw', maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 5px 15px rgba(0,0,0,0.3)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '2px solid #eee', paddingBottom: '10px' }}>
-                    <h3 style={{ margin: 0, color: '#1e3c72' }}>📦 Chi Tiết Danh Sách Đơn Hàng ({selectedStatusTitle})</h3>
+                    <h3 style={{ margin: 0, color: '#1e3c72' }}>{modalTitle}</h3>
                     <button onClick={onClose} style={{ backgroundColor: '#dc3545', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>✕ Đóng</button>
                 </div>
 
@@ -45,7 +84,9 @@
                             <th style={{ padding: '10px' }}>Ngày Đặt</th>
                             <th style={{ padding: '10px' }}>Thanh Toán</th>
                             <th style={{ padding: '10px' }}>Trạng Thái</th>
-                            <th style={{ padding: '10px', textAlign: 'right' }}>Tổng Tiền</th>
+                            <th style={{ padding: '10px', textAlign: 'right' }}>
+                                {isGiaVonOnly ? 'Giá Vốn' : isLoiNhuanOnly ? 'Lợi Nhuận' : 'Tổng Tiền'}
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
@@ -54,6 +95,16 @@
                         ) : (
                             orders.map(o => {
                                 const items = o.chiTietDonHangs || o.ChiTietDonHangs || o.chitietdonhangs || [];
+                                const tongTien = Number(o.tongTien ?? o.TongTien ?? 0);
+                                const giaVon = getGiaVonCuaDon(o);
+                                const loiNhuan = tongTien - giaVon;
+                                const cellValue = isGiaVonOnly ? giaVon : isLoiNhuanOnly ? loiNhuan : tongTien;
+                                const cellColor = isGiaVonOnly
+                                    ? '#334155'
+                                    : isLoiNhuanOnly
+                                        ? (loiNhuan >= 0 ? '#15803d' : '#dc2626')
+                                        : '#e63946';
+
                                 return (
                                     <tr key={o.maDonHang || o.MaDonHang} style={{ borderBottom: '1px solid #eee' }}>
                                         <td style={{ padding: '10px' }}><b>#{o.maDonHang || o.MaDonHang}</b></td>
@@ -87,8 +138,8 @@
                                                 {o.trangThaiDonHang || o.TrangThaiDonHang}
                                             </span>
                                         </td>
-                                        <td style={{ padding: '10px', textAlign: 'right', color: '#e63946', fontWeight: 'bold' }}>
-                                            {(o.tongTien || o.TongTien)?.toLocaleString()} VNĐ
+                                        <td style={{ padding: '10px', textAlign: 'right', color: cellColor, fontWeight: 'bold' }}>
+                                            {cellValue.toLocaleString()} VNĐ
                                         </td>
                                     </tr>
                                 );
@@ -96,6 +147,15 @@
                         )}
                     </tbody>
                 </table>
+
+                {isSingleMetricMode && orders.length > 0 && (
+                    <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '2px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '12px', fontSize: '15px' }}>
+                        <b>{isGiaVonOnly ? 'Tổng giá vốn:' : 'Tổng lợi nhuận:'}</b>
+                        <b style={{ color: isGiaVonOnly ? '#334155' : (totalMetricValue >= 0 ? '#15803d' : '#dc2626') }}>
+                            {totalMetricValue.toLocaleString()} VNĐ
+                        </b>
+                    </div>
+                )}
             </div>
         </div>
     );

@@ -5,7 +5,6 @@ function KhuyenMaiPanel({
     kmList,
     sachList,
     theLoaiList,
-    mocMoRong,
     onRefreshKm,
     onRefreshSach
 }) {
@@ -19,17 +18,11 @@ function KhuyenMaiPanel({
     const [kmSoLuongMua, setKmSoLuongMua] = useState('');
     const [kmSoLuongTang, setKmSoLuongTang] = useState('');
     const [kmMaSachTang, setKmMaSachTang] = useState('');
-    const [kmHangApDung, setKmHangApDung] = useState('TatCa');
     const [kmSelectedTheLoais, setKmSelectedTheLoais] = useState([]);
     const [kmSelectedSaches, setKmSelectedSaches] = useState([]);
     const [kmDanhSachMaSachRaw, setKmDanhSachMaSachRaw] = useState('');
     const [kmNgayBatDau, setKmNgayBatDau] = useState('');
     const [kmNgayKetThuc, setKmNgayKetThuc] = useState('');
-
-    const extraOnly = mocMoRong.filter(m => {
-        const key = String(m.maHang || m.MaHang || '').toLowerCase();
-        return !['dong', 'bac', 'vang'].includes(key);
-    });
 
     const toDateInputValue = (dateVal) => {
         if (!dateVal) return '';
@@ -47,7 +40,6 @@ function KhuyenMaiPanel({
         setKmSoLuongMua('');
         setKmSoLuongTang('');
         setKmMaSachTang('');
-        setKmHangApDung('TatCa');
         setKmSelectedTheLoais([]);
         setKmSelectedSaches([]);
         setKmDanhSachMaSachRaw('');
@@ -75,7 +67,6 @@ function KhuyenMaiPanel({
         const tangVal = p.soLuongTang ?? p.SoLuongTang;
         setKmSoLuongTang(tangVal !== undefined && tangVal !== null ? String(tangVal) : '');
         setKmMaSachTang(maSachTangVal !== undefined && maSachTangVal !== null ? String(maSachTangVal) : '');
-        setKmHangApDung(p.hangApDung || p.HangApDung || 'TatCa');
         setKmSelectedTheLoais([]);
         setKmSelectedSaches(parsedBookIds);
         setKmDanhSachMaSachRaw(dsMaStr);
@@ -112,7 +103,7 @@ function KhuyenMaiPanel({
             maTheLoais: kmSelectedTheLoais.map(id => parseInt(id, 10)),
             maSaches: kmSelectedSaches.map(id => parseInt(id, 10)),
             danhSachMaSach: kmSelectedSaches.length === 0 && kmSelectedTheLoais.length === 0 ? kmDanhSachMaSachRaw : null,
-            hangApDung: kmHangApDung,
+            hangApDung: 'TatCa',
             ngayBatDau: kmNgayBatDau ? new Date(kmNgayBatDau).toISOString() : new Date().toISOString(),
             ngayKetThuc: kmNgayKetThuc ? new Date(kmNgayKetThuc).toISOString() : new Date(Date.now() + 7 * 86400000).toISOString()
         };
@@ -181,7 +172,7 @@ function KhuyenMaiPanel({
                     <div>
                         <h3 style={{ margin: 0, color: '#1e3c72' }}>🎁 Quản Lý Chương Trình Khuyến Mãi & Thông Báo</h3>
                         <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>
-                            Tạo hoặc sửa chương trình giảm % / Mua X - Tặng Y, theo dõi chương trình đang áp dụng và áp dụng lại các chương trình đã dừng/hết hạn.
+                            Khuyến mãi sách áp dụng cho tất cả khách hàng; ưu đãi hạng thành viên giảm thêm % trên hóa đơn.
                         </p>
                     </div>
                     <button
@@ -231,7 +222,7 @@ function KhuyenMaiPanel({
                         <tr style={{ backgroundColor: '#f8f9fa', borderBottom: '2px solid #dee2e6' }}>
                             <th style={{ padding: '10px' }}>Tên Chương Trình</th>
                             <th style={{ padding: '10px' }}>Ưu Đãi</th>
-                            <th style={{ padding: '10px' }}>Hạng Áp Dụng</th>
+                            <th style={{ padding: '10px' }}>Đối Tượng</th>
                             <th style={{ padding: '10px' }}>Thời Gian</th>
                             <th style={{ padding: '10px', textAlign: 'center' }}>Thao Tác</th>
                         </tr>
@@ -257,7 +248,7 @@ function KhuyenMaiPanel({
                                     <tr key={pid} style={{ borderBottom: '1px solid #eee' }}>
                                         <td style={{ padding: '10px', fontWeight: '600' }}>{p.tieuDe || p.TieuDe}</td>
                                         <td style={{ padding: '10px', color: '#e63946', fontWeight: 'bold' }}>{uuDai}</td>
-                                        <td style={{ padding: '10px' }}>{p.hangApDung || p.HangApDung || 'TatCa'}</td>
+                                        <td style={{ padding: '10px' }}>Tất cả khách hàng</td>
                                         <td style={{ padding: '10px', fontSize: '13px' }}>
                                             {tuNgay ? new Date(tuNgay).toLocaleDateString('vi-VN') : '-'} → {denNgay ? new Date(denNgay).toLocaleDateString('vi-VN') : '-'}
                                         </td>
@@ -366,25 +357,6 @@ function KhuyenMaiPanel({
                                     </div>
                                 </>
                             )}
-
-                            <div>
-                                <label style={{ fontSize: '13px', fontWeight: '600' }}>Áp dụng cho hạng thành viên:</label>
-                                <select
-                                    value={kmHangApDung}
-                                    onChange={e => setKmHangApDung(e.target.value)}
-                                    style={{ width: '100%', padding: '8px', marginTop: '5px', borderRadius: '4px', border: '1px solid #ccc', backgroundColor: 'white', fontWeight: '600' }}
-                                >
-                                    <option value="TatCa">Tất cả khách hàng</option>
-                                    <option value="Dong">🥉 Hạng Đồng</option>
-                                    <option value="Bac">🥈 Hạng Bạc</option>
-                                    <option value="Vang">🥇 Hạng Vàng</option>
-                                    {extraOnly.map(m => {
-                                        const maH = m.maHang || m.MaHang;
-                                        const tenH = m.tenHang || m.TenHang;
-                                        return <option key={maH} value={maH}>👑 {tenH}</option>;
-                                    })}
-                                </select>
-                            </div>
 
                             <div>
                                 <label style={{ fontSize: '13px', fontWeight: '600', display: 'block', marginBottom: '4px' }}>Áp dụng theo thể loại (tùy chọn):</label>

@@ -1,4 +1,7 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using bansach.Models;
 
@@ -15,15 +18,51 @@ namespace bansach.Controllers
             _context = context;
         }
 
+        private static string HashPassword(string plainPassword)
+        {
+            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(plainPassword));
+            return Convert.ToHexString(bytes).ToLowerInvariant();
+        }
+
+        private static string NormalizeOrHash(string password)
+        {
+            var trimmed = password.Trim();
+            return trimmed.Length == 64 && Regex.IsMatch(trimmed, @"^[0-9a-fA-F]{64}$")
+                ? trimmed.ToLowerInvariant()
+                : HashPassword(trimmed);
+        }
+
+        private static bool VerifyPassword(string plainPassword, string? storedHash)
+        {
+            if (string.IsNullOrEmpty(storedHash)) return false;
+            var candidateHash = NormalizeOrHash(plainPassword);
+            return string.Equals(storedHash, candidateHash, StringComparison.OrdinalIgnoreCase)
+                || storedHash == plainPassword;
+        }
+
         // 1. POST: api/NguoiDung/dang-ky
         [HttpPost("dang-ky")]
         public async Task<IActionResult> DangKy([FromBody] NguoiDung model)
         {
-            var existingUser = await _context.NguoiDungs.FirstOrDefaultAsync(u => u.Email == model.Email);
+            var emailClean = model.Email?.Trim();
+            if (string.IsNullOrWhiteSpace(emailClean))
+            {
+                return BadRequest(new { message = "Email không được để trống!" });
+            }
+
+            if (string.IsNullOrWhiteSpace(model.MatKhauHash) || model.MatKhauHash.Trim().Length < 6)
+            {
+                return BadRequest(new { message = "Mật khẩu phải có ít nhất 6 ký tự!" });
+            }
+
+            var existingUser = await _context.NguoiDungs.FirstOrDefaultAsync(u => u.Email == emailClean);
             if (existingUser != null)
             {
                 return BadRequest(new { message = "Email này đã được sử dụng!" });
             }
+
+            model.Email = emailClean;
+            model.MatKhauHash = NormalizeOrHash(model.MatKhauHash);
 
             if (string.IsNullOrEmpty(model.VaiTro))
             {
@@ -48,10 +87,11 @@ namespace bansach.Controllers
         [HttpPost("dang-nhap")]
         public async Task<IActionResult> DangNhap([FromBody] DangNhapDto model)
         {
+            var emailClean = model.Email?.Trim();
             var user = await _context.NguoiDungs
-                .FirstOrDefaultAsync(u => u.Email == model.Email && u.MatKhauHash == model.MatKhau);
+                .FirstOrDefaultAsync(u => u.Email == emailClean);
 
-            if (user == null)
+            if (user == null || !VerifyPassword(model.MatKhau, user.MatKhauHash))
             {
                 return Unauthorized(new { message = "Email hoặc mật khẩu không chính xác!" });
             }
@@ -59,6 +99,12 @@ namespace bansach.Controllers
             if (user.TrangThai == false)
             {
                 return BadRequest(new { message = "Tài khoản của bạn đã bị khóa bởi quản trị viên!" });
+            }
+
+            if (!string.IsNullOrEmpty(user.MatKhauHash) && user.MatKhauHash == model.MatKhau)
+            {
+                user.MatKhauHash = NormalizeOrHash(model.MatKhau);
+                await _context.SaveChangesAsync();
             }
 
             return Ok(new
@@ -74,7 +120,7 @@ namespace bansach.Controllers
             });
         }
 
-        // 3. GET: api/NguoiDung - Lấy danh sách toàn bộ người dùng
+        // 3. GET: api/NguoiDung
         [HttpGet]
         public async Task<IActionResult> GetAllUsers()
         {
@@ -96,7 +142,7 @@ namespace bansach.Controllers
             return Ok(users);
         }
 
-        // 4. PUT: api/NguoiDung/khoa-tai-khoan/5 - Khóa hoặc mở khóa tài khoản
+        // 4. PUT: api/NguoiDung/khoa-tai-khoan/5
         [HttpPut("khoa-tai-khoan/{id}")]
         public async Task<IActionResult> KhoaTaiKhoan(int id)
         {
@@ -112,13 +158,23 @@ namespace bansach.Controllers
             return Ok(new { message = "Cập nhật trạng thái thành công!", trangThaiMoi = nguoiDung.TrangThai });
         }
 
-        // 5. PUT: api/NguoiDung/doi-mat-khau/5 - Đổi mật khẩu cho người dùng
+        // 5. PUT: api/NguoiDung/doi-mat-khau/5
         [HttpPut("doi-mat-khau/{id}")]
         public async Task<IActionResult> DoiMatKhau(int id, [FromBody] DoiMatKhauDto model)
         {
-            if (string.IsNullOrWhiteSpace(model.MatKhauMoi) || model.MatKhauMoi.Trim().Length < 4)
+            if (string.IsNullOrWhiteSpace(model.MatKhauCu))
             {
-                return BadRequest(new { message = "Mật khẩu mới phải có ít nhất 4 ký tự!" });
+                return BadRequest(new { message = "Vui lòng nhập mật khẩu cũ!" });
+            }
+
+            if (string.IsNullOrWhiteSpace(model.MatKhauMoi) || model.MatKhauMoi.Trim().Length < 6)
+            {
+                return BadRequest(new { message = "Mật khẩu mới phải có ít nhất 6 ký tự!" });
+            }
+
+            if (model.MatKhauMoi != model.NhapLaiMatKhauMoi)
+            {
+                return BadRequest(new { message = "Nhập lại mật khẩu mới không khớp!" });
             }
 
             var nguoiDung = await _context.NguoiDungs.FindAsync(id);
@@ -127,13 +183,45 @@ namespace bansach.Controllers
                 return NotFound(new { message = "Không tìm thấy người dùng!" });
             }
 
-            nguoiDung.MatKhauHash = model.MatKhauMoi.Trim();
+            if (!VerifyPassword(model.MatKhauCu, nguoiDung.MatKhauHash))
+            {
+                return BadRequest(new { message = "Mật khẩu cũ không chính xác!" });
+            }
+
+            if (VerifyPassword(model.MatKhauMoi, nguoiDung.MatKhauHash))
+            {
+                return BadRequest(new { message = "Mật khẩu mới phải khác mật khẩu cũ!" });
+            }
+
+            nguoiDung.MatKhauHash = NormalizeOrHash(model.MatKhauMoi);
             await _context.SaveChangesAsync();
 
             return Ok(new { message = "Đổi mật khẩu thành công!" });
         }
 
-        // 6. PUT: api/NguoiDung/cap-nhat/5 - Sửa thông tin người dùng
+        // 5b. PUT: api/NguoiDung/dat-mat-khau-tam/5 (Admin cấp mật khẩu tạm)
+        [HttpPut("dat-mat-khau-tam/{id}")]
+        public async Task<IActionResult> DatMatKhauTam(int id, [FromBody] DatMatKhauTamDto model)
+        {
+            var raw = model.MatKhauTam?.Trim();
+            if (string.IsNullOrWhiteSpace(raw) || raw.Length < 3)
+            {
+                return BadRequest(new { message = "Mật khẩu tạm phải có ít nhất 3 ký tự!" });
+            }
+
+            var nguoiDung = await _context.NguoiDungs.FindAsync(id);
+            if (nguoiDung == null)
+            {
+                return NotFound(new { message = "Không tìm thấy người dùng!" });
+            }
+
+            nguoiDung.MatKhauHash = NormalizeOrHash(raw);
+            await _context.SaveChangesAsync();
+
+            return Ok(new { message = "Cấp mật khẩu tạm thành công!" });
+        }
+
+        // 6. PUT: api/NguoiDung/cap-nhat/5
         [HttpPut("cap-nhat/{id}")]
         public async Task<IActionResult> CapNhatNguoiDung(int id, [FromBody] CapNhatNguoiDungDto model)
         {
@@ -168,11 +256,12 @@ namespace bansach.Controllers
 
             if (!string.IsNullOrWhiteSpace(model.MatKhauMoi))
             {
-                if (model.MatKhauMoi.Trim().Length < 4)
+                var mkMoi = model.MatKhauMoi.Trim();
+                if (mkMoi.Length < 3)
                 {
-                    return BadRequest(new { message = "Mật khẩu mới phải có ít nhất 4 ký tự!" });
+                    return BadRequest(new { message = "Mật khẩu mới phải có ít nhất 3 ký tự!" });
                 }
-                nguoiDung.MatKhauHash = model.MatKhauMoi.Trim();
+                nguoiDung.MatKhauHash = NormalizeOrHash(mkMoi);
             }
 
             await _context.SaveChangesAsync();
@@ -189,7 +278,14 @@ namespace bansach.Controllers
 
     public class DoiMatKhauDto
     {
+        public string MatKhauCu { get; set; } = null!;
         public string MatKhauMoi { get; set; } = null!;
+        public string NhapLaiMatKhauMoi { get; set; } = null!;
+    }
+
+    public class DatMatKhauTamDto
+    {
+        public string MatKhauTam { get; set; } = null!;
     }
 
     public class CapNhatNguoiDungDto

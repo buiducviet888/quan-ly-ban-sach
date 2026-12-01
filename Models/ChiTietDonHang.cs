@@ -13,6 +13,8 @@ public partial class ChiTietDonHang
 
     public int SoLuong { get; set; }
 
+    public decimal GiaNhap { get; set; }
+
     public decimal GiaMua { get; set; }
 
     public virtual DonHang? MaDonHangNavigation { get; set; }

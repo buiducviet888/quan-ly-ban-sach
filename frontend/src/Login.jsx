@@ -1,13 +1,37 @@
 ﻿import { useState } from 'react';
 
-function Login({ onLoginSuccess }) {
-    const [isRegister, setIsRegister] = useState(false); // false: Đăng nhập, true: Đăng ký
+async function hashPasswordSha256(plainPassword) {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(plainPassword);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(hashBuffer))
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('');
+}
 
-    // State cho Đăng Nhập
+function validateStrongPassword(password) {
+    if (!password || password.length < 6) {
+        return 'Mật khẩu phải có ít nhất 6 ký tự!';
+    }
+    if (!/[A-Z]/.test(password)) {
+        return 'Mật khẩu phải có ít nhất 1 chữ cái viết hoa!';
+    }
+    if (!/[a-z]/.test(password)) {
+        return 'Mật khẩu phải có ít nhất 1 chữ cái viết thường!';
+    }
+    if (!/[^A-Za-z0-9]/.test(password)) {
+        return 'Mật khẩu phải có ít nhất 1 ký tự đặc biệt!';
+    }
+    return '';
+}
+
+function Login({ onLoginSuccess }) {
+    const [isRegister, setIsRegister] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+
     const [email, setEmail] = useState('');
     const [matKhau, setMatKhau] = useState('');
 
-    // State cho Đăng Ký
     const [hoTen, setHoTen] = useState('');
     const [regEmail, setRegEmail] = useState('');
     const [regMatKhau, setRegMatKhau] = useState('');
@@ -17,17 +41,27 @@ function Login({ onLoginSuccess }) {
     const [error, setError] = useState('');
     const [successMsg, setSuccessMsg] = useState('');
 
-    // Xử lý Đăng Nhập
+    const switchMode = (nextRegister) => {
+        setIsRegister(nextRegister);
+        setShowPassword(false);
+        setError('');
+        setSuccessMsg('');
+    };
+
     const handleLogin = async (e) => {
         e.preventDefault();
         setError('');
         setSuccessMsg('');
 
         try {
+            const hashedPassword = await hashPasswordSha256(matKhau);
             const response = await fetch('http://127.0.0.1:5019/api/NguoiDung/dang-nhap', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, matKhau })
+                body: JSON.stringify({
+                    email: email.trim(),
+                    matKhau: hashedPassword
+                })
             });
 
             const data = await response.json();
@@ -44,18 +78,24 @@ function Login({ onLoginSuccess }) {
         }
     };
 
-    // Xử lý Đăng Ký
     const handleRegister = async (e) => {
         e.preventDefault();
         setError('');
         setSuccessMsg('');
 
+        const pwError = validateStrongPassword(regMatKhau);
+        if (pwError) {
+            setError(pwError);
+            return;
+        }
+
+        const hashedRegPassword = await hashPasswordSha256(regMatKhau);
         const payload = {
-            hoTen: hoTen,
-            email: regEmail,
-            matKhauHash: regMatKhau, // Khớp với trường MatKhauHash trong C# Model NguoiDung
-            soDienThoai: soDienThoai,
-            diaChi: diaChi,
+            hoTen: hoTen.trim(),
+            email: regEmail.trim(),
+            matKhauHash: hashedRegPassword,
+            soDienThoai: soDienThoai.trim(),
+            diaChi: diaChi.trim(),
             vaiTro: 'KhachHang'
         };
 
@@ -70,8 +110,8 @@ function Login({ onLoginSuccess }) {
 
             if (response.ok) {
                 setSuccessMsg('🎉 Đăng ký thành công! Bạn có thể đăng nhập ngay bây giờ.');
-                setIsRegister(false); // Chuyển về màn hình đăng nhập
-                // Reset form đăng ký
+                setIsRegister(false);
+                setShowPassword(false);
                 setHoTen('');
                 setRegEmail('');
                 setRegMatKhau('');
@@ -128,7 +168,6 @@ function Login({ onLoginSuccess }) {
                     </div>
                 )}
 
-                {/* FORM ĐĂNG NHẬP */}
                 {!isRegister ? (
                     <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                         <div>
@@ -146,13 +185,21 @@ function Login({ onLoginSuccess }) {
                         <div>
                             <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600', color: '#333', fontSize: '14px' }}>Mật khẩu</label>
                             <input
-                                type="password"
+                                type={showPassword ? 'text' : 'password'}
                                 placeholder="Nhập mật khẩu..."
                                 value={matKhau}
                                 onChange={(e) => setMatKhau(e.target.value)}
                                 required
                                 style={inputStyle}
                             />
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '13px', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                                <input
+                                    type="checkbox"
+                                    checked={showPassword}
+                                    onChange={(e) => setShowPassword(e.target.checked)}
+                                />
+                                Hiện mật khẩu
+                            </label>
                         </div>
 
                         <button type="submit" style={btnStyle}>
@@ -160,7 +207,6 @@ function Login({ onLoginSuccess }) {
                         </button>
                     </form>
                 ) : (
-                    /* FORM ĐĂNG KÝ */
                     <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                         <div>
                             <label style={labelStyle}>Họ và tên</label>
@@ -189,13 +235,26 @@ function Login({ onLoginSuccess }) {
                         <div>
                             <label style={labelStyle}>Mật khẩu</label>
                             <input
-                                type="password"
-                                placeholder="Tạo mật khẩu bảo mật..."
+                                type={showPassword ? 'text' : 'password'}
+                                placeholder="Ít nhất 6 ký tự: 1 chữ hoa, 1 thường, 1 ký tự đặc biệt"
                                 value={regMatKhau}
                                 onChange={(e) => setRegMatKhau(e.target.value)}
                                 required
                                 style={inputStyle}
                             />
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', gap: '8px', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '11px', color: '#64748b' }}>
+                                    ≥ 6 ký tự, gồm 1 hoa, 1 thường, 1 đặc biệt.
+                                </span>
+                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#334155', cursor: 'pointer', userSelect: 'none' }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={showPassword}
+                                        onChange={(e) => setShowPassword(e.target.checked)}
+                                    />
+                                    Hiện mật khẩu
+                                </label>
+                            </div>
                         </div>
 
                         <div>
@@ -226,13 +285,12 @@ function Login({ onLoginSuccess }) {
                     </form>
                 )}
 
-                {/* Nút chuyển đổi qua lại giữa Đăng nhập và Đăng ký */}
                 <div style={{ textAlign: 'center', marginTop: '20px', fontSize: '14px', color: '#555' }}>
                     {!isRegister ? (
                         <span>
                             Chưa có tài khoản?{' '}
                             <button
-                                onClick={() => { setIsRegister(true); setError(''); setSuccessMsg(''); }}
+                                onClick={() => switchMode(true)}
                                 style={linkBtnStyle}
                             >
                                 Đăng ký ngay
@@ -242,7 +300,7 @@ function Login({ onLoginSuccess }) {
                         <span>
                             Đã có tài khoản?{' '}
                             <button
-                                onClick={() => { setIsRegister(false); setError(''); setSuccessMsg(''); }}
+                                onClick={() => switchMode(false)}
                                 style={linkBtnStyle}
                             >
                                 Đăng nhập tại đây
@@ -255,7 +313,6 @@ function Login({ onLoginSuccess }) {
     );
 }
 
-// Các style chung tái sử dụng cho gọn code
 const inputStyle = {
     width: '100%',
     padding: '11px 14px',

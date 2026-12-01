@@ -29,7 +29,8 @@ namespace bansach.Controllers
                 {
                     MaHang = h.MaHang,
                     TenHang = h.TenHang,
-                    SoTienMoc = h.SoTienMoc
+                    SoTienMoc = h.SoTienMoc,
+                    PhanTramGiamHoaDon = h.PhanTramGiamHoaDon
                 })
                 .ToListAsync();
 
@@ -39,6 +40,64 @@ namespace bansach.Controllers
 
             user.HangThanhVien = CauHinhThanhVienController.TinhHangTheoDanhSachMoc(tongChiTieu, tiers);
             await _context.SaveChangesAsync();
+        }
+
+        private async Task<(decimal TienHang, decimal PhanTramGiam, decimal TienGiam, decimal TongThanhToan)>
+            TinhTongTienSauGiamHangAsync(int? maNguoiDung, List<ChiTietDonHangDto> chiTietDonHangs)
+        {
+            decimal tienHang = 0m;
+            foreach (var item in chiTietDonHangs)
+            {
+                if (item.GiaMua > 0)
+                {
+                    tienHang += item.GiaMua * item.SoLuong;
+                }
+                else if (item.GiaMua < 0)
+                {
+                    var sach = await _context.Saches.FindAsync(item.MaSach);
+                    var giaSach = (sach?.GiaKhuyenMai.HasValue == true && sach.GiaKhuyenMai.Value > 0 && sach.GiaKhuyenMai.Value < sach.GiaBan)
+                        ? sach.GiaKhuyenMai.Value
+                        : (sach?.GiaBan ?? 0m);
+                    tienHang += giaSach * item.SoLuong;
+                }
+            }
+
+            decimal phanTramGiam = 0m;
+            if (maNguoiDung.HasValue)
+            {
+                var user = await _context.NguoiDungs.FindAsync(maNguoiDung.Value);
+                if (user != null)
+                {
+                    var tiers = await _context.HangThanhViens
+                        .OrderBy(h => h.SoTienMoc)
+                        .ThenBy(h => h.ThuTu)
+                        .Select(h => new MocThanhVienMoRong
+                        {
+                            MaHang = h.MaHang,
+                            TenHang = h.TenHang,
+                            SoTienMoc = h.SoTienMoc,
+                            PhanTramGiamHoaDon = h.PhanTramGiamHoaDon
+                        })
+                        .ToListAsync();
+
+                    var tongChiTieu = await _context.DonHangs
+                        .Where(d => d.MaNguoiDung == maNguoiDung.Value && d.TrangThaiDonHang == "HoanThanh")
+                        .SumAsync(d => (decimal?)d.TongTien) ?? 0m;
+
+                    var hangHienTai = CauHinhThanhVienController.TinhHangTheoDanhSachMoc(tongChiTieu, tiers);
+                    var matchedTier = tiers.FirstOrDefault(t =>
+                        string.Equals(t.MaHang, hangHienTai, StringComparison.OrdinalIgnoreCase))
+                        ?? tiers.FirstOrDefault(t =>
+                            !string.IsNullOrWhiteSpace(user.HangThanhVien) &&
+                            string.Equals(t.MaHang, user.HangThanhVien, StringComparison.OrdinalIgnoreCase));
+
+                    phanTramGiam = Math.Clamp(matchedTier?.PhanTramGiamHoaDon ?? 0m, 0m, 100m);
+                }
+            }
+
+            var tienGiam = Math.Round(tienHang * phanTramGiam / 100m, 0, MidpointRounding.AwayFromZero);
+            var tongThanhToan = Math.Max(0m, tienHang - tienGiam);
+            return (tienHang, phanTramGiam, tienGiam, tongThanhToan);
         }
 
         [HttpPost("tao-don-hang")]
@@ -52,11 +111,13 @@ namespace bansach.Controllers
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
+                var calc = await TinhTongTienSauGiamHangAsync(model.MaNguoiDung, model.ChiTietDonHangs);
+
                 var donHang = new DonHang
                 {
                     MaNguoiDung = model.MaNguoiDung,
                     LoaiDonHang = "ONLINE",
-                    TongTien = model.TongTien,
+                    TongTien = calc.TongThanhToan,
                     PhuongThucThanhToan = model.PhuongThucThanhToan ?? "COD",
                     TrangThaiDonHang = "ChoXuLy",
                     DiaChiGiaoHang = model.DiaChiGiaoHang ?? "Tại nhà",
@@ -68,16 +129,18 @@ namespace bansach.Controllers
 
                 foreach (var item in model.ChiTietDonHangs)
                 {
+                    var sach = await _context.Saches.FindAsync(item.MaSach);
+
                     var chiTiet = new ChiTietDonHang
                     {
                         MaDonHang = donHang.MaDonHang,
                         MaSach = item.MaSach,
                         SoLuong = item.SoLuong,
-                        GiaMua = item.GiaMua
+                        GiaNhap = sach?.GiaNhap ?? 0m,
+                        GiaMua = Math.Max(0m, item.GiaMua)
                     };
                     _context.ChiTietDonHangs.Add(chiTiet);
 
-                    var sach = await _context.Saches.FindAsync(item.MaSach);
                     if (sach != null)
                     {
                         sach.SoLuongTon -= item.SoLuong;
@@ -88,7 +151,15 @@ namespace bansach.Controllers
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
 
-                return Ok(new { message = "Đặt hàng thành công!", maDonHang = donHang.MaDonHang });
+                return Ok(new
+                {
+                    message = "Đặt hàng thành công!",
+                    maDonHang = donHang.MaDonHang,
+                    tienHang = calc.TienHang,
+                    phanTramGiamHang = calc.PhanTramGiam,
+                    tienGiamHang = calc.TienGiam,
+                    tongTien = donHang.TongTien
+                });
             }
             catch (Exception ex)
             {
@@ -122,6 +193,7 @@ namespace bansach.Controllers
                         maSach = ct.MaSach,
                         tenSach = ct.MaSachNavigation != null ? ct.MaSachNavigation.TieuDe : null,
                         soLuong = ct.SoLuong,
+                        giaNhap = ct.GiaNhap,
                         giaMua = ct.GiaMua
                     }).ToList()
                 })
@@ -141,12 +213,14 @@ namespace bansach.Controllers
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
+                var calc = await TinhTongTienSauGiamHangAsync(model.MaNguoiDung, model.ChiTietDonHangs);
+
                 var donHang = new DonHang
                 {
                     MaNguoiDung = model.MaNguoiDung,
                     MaNhanVien = model.MaNhanVien,
                     LoaiDonHang = "POS",
-                    TongTien = model.TongTien,
+                    TongTien = calc.TongThanhToan,
                     PhuongThucThanhToan = model.PhuongThucThanhToan ?? "TIEN_MAT",
                     TrangThaiDonHang = "HoanThanh",
                     DiaChiGiaoHang = "Mua tại cửa hàng",
@@ -158,16 +232,18 @@ namespace bansach.Controllers
 
                 foreach (var item in model.ChiTietDonHangs)
                 {
+                    var sach = await _context.Saches.FindAsync(item.MaSach);
+
                     var chiTiet = new ChiTietDonHang
                     {
                         MaDonHang = donHang.MaDonHang,
                         MaSach = item.MaSach,
                         SoLuong = item.SoLuong,
-                        GiaMua = item.GiaMua
+                        GiaNhap = sach?.GiaNhap ?? 0m,
+                        GiaMua = Math.Max(0m, item.GiaMua)
                     };
                     _context.ChiTietDonHangs.Add(chiTiet);
 
-                    var sach = await _context.Saches.FindAsync(item.MaSach);
                     if (sach != null)
                     {
                         sach.SoLuongTon -= item.SoLuong;
@@ -180,7 +256,15 @@ namespace bansach.Controllers
 
                 await CapNhatHangNguoiDungAsync(donHang.MaNguoiDung);
 
-                return Ok(new { message = "Thanh toán POS thành công!", maDonHang = donHang.MaDonHang });
+                return Ok(new
+                {
+                    message = "Thanh toán POS thành công!",
+                    maDonHang = donHang.MaDonHang,
+                    tienHang = calc.TienHang,
+                    phanTramGiamHang = calc.PhanTramGiam,
+                    tienGiamHang = calc.TienGiam,
+                    tongTien = donHang.TongTien
+                });
             }
             catch (Exception ex)
             {
@@ -221,6 +305,7 @@ namespace bansach.Controllers
                         maSach = ct.MaSach,
                         tenSach = ct.MaSachNavigation != null ? ct.MaSachNavigation.TieuDe : null,
                         soLuong = ct.SoLuong,
+                        giaNhap = ct.GiaNhap,
                         giaMua = ct.GiaMua
                     }).ToList()
                 })

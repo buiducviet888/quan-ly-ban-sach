@@ -9,12 +9,14 @@ public partial class Sach
 
     public string TieuDe { get; set; } = null!;
 
+    public decimal GiaNhap { get; set; }
+
     public decimal GiaBan { get; set; }
 
     public int SoLuongTon { get; set; }
 
     public string? MoTa { get; set; }
-
+    public bool DangHienThi { get; set; } = true;
     public string? AnhBia { get; set; }
 
     public int? NamXuatBan { get; set; }

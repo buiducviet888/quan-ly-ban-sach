@@ -25,8 +25,8 @@ export const thanhVienApi = {
     toggleLockUser: (maNguoiDung) => requestJson(`${API_BASE}/NguoiDung/khoa-tai-khoan/${maNguoiDung}`, {
         method: 'PUT'
     }),
-    changePassword: (maNguoiDung, matKhauMoi) => requestJson(`${API_BASE}/NguoiDung/doi-mat-khau/${maNguoiDung}`, {
+    changePassword: (maNguoiDung, matKhauTam) => requestJson(`${API_BASE}/NguoiDung/dat-mat-khau-tam/${maNguoiDung}`, {
         method: 'PUT',
-        body: JSON.stringify({ matKhauMoi })
+        body: JSON.stringify({ matKhauTam })
     })
 };

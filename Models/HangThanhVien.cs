@@ -18,5 +18,8 @@ namespace bansach.Models
         public decimal SoTienMoc { get; set; }
 
         public int ThuTu { get; set; }
+
+        [Column(TypeName = "decimal(5,2)")]
+        public decimal PhanTramGiamHoaDon { get; set; }
     }
 }

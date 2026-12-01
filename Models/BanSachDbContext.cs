@@ -58,6 +58,7 @@ public partial class BanSachDbContext : DbContext
 
             entity.ToTable("ChiTietDonHang");
 
+            entity.Property(e => e.GiaNhap).HasColumnType("decimal(18, 2)");
             entity.Property(e => e.GiaMua).HasColumnType("decimal(18, 2)");
 
             entity.HasOne(d => d.MaDonHangNavigation).WithMany(p => p.ChiTietDonHangs)
@@ -160,6 +161,9 @@ public partial class BanSachDbContext : DbContext
             entity.Property(e => e.MaHang).HasMaxLength(50);
             entity.Property(e => e.TenHang).HasMaxLength(100);
             entity.Property(e => e.SoTienMoc).HasColumnType("decimal(18, 2)");
+            entity.Property(e => e.PhanTramGiamHoaDon)
+                .HasColumnType("decimal(5, 2)")
+                .HasDefaultValue(0m);
         });
 
         modelBuilder.Entity<KhuyenMai>(entity =>
@@ -245,6 +249,7 @@ public partial class BanSachDbContext : DbContext
             entity.Property(e => e.AnhBia)
                 .HasMaxLength(500)
                 .IsUnicode(false);
+            entity.Property(e => e.GiaNhap).HasColumnType("decimal(18, 2)");
             entity.Property(e => e.GiaBan).HasColumnType("decimal(18, 2)");
             entity.Property(e => e.GiaKhuyenMai).HasColumnType("decimal(18, 2)");
             entity.Property(e => e.MoTa).HasColumnType("ntext");
@@ -252,6 +257,7 @@ public partial class BanSachDbContext : DbContext
                 .HasDefaultValueSql("(getdate())")
                 .HasColumnType("datetime");
             entity.Property(e => e.TieuDe).HasMaxLength(255);
+            entity.Property(e => e.DangHienThi).HasDefaultValue(true);
         });
 
         modelBuilder.Entity<TacGium>(entity =>

@@ -25,10 +25,9 @@ function StaffDashboard({ user, onLogout }) {
     const [activePromos, setActivePromos] = useState([]);
     const [allPromos, setAllPromos] = useState([]);
 
-    // Thông báo chương trình từ Admin cho nhân viên nắm toàn bộ (Vàng, Bạc, Đồng, Tất cả)
+    // Thông báo chương trình từ Admin cho nhân viên
     const [staffNotiList, setStaffNotiList] = useState([]);
     const [showStaffNotiModal, setShowStaffNotiModal] = useState(false);
-    const [staffNotiRankFilter, setStaffNotiRankFilter] = useState('ALL'); // 'ALL' | 'TatCa' | 'Vang' | 'Bac' | 'Dong'
     const [staffNotiStatusFilter, setStaffNotiStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'EXPIRED_OR_STOPPED'
     const [selectedStaffNotiDetail, setSelectedStaffNotiDetail] = useState(null);
 
@@ -151,6 +150,26 @@ function StaffDashboard({ user, onLogout }) {
         return order.tenNguoiDung || order.TenNguoiDung || 'Khách vãng lai';
     };
 
+    const getOrderItemBookTitle = (item) => {
+        const sachNav = item.maSachNavigation || item.MaSachNavigation;
+        const directName =
+            (sachNav ? (sachNav.tieuDe || sachNav.TieuDe) : null) ||
+            item.tenSach ||
+            item.TenSach ||
+            item.tieuDe ||
+            item.TieuDe;
+
+        if (directName) return directName;
+
+        const bookId = Number(item.maSach ?? item.MaSach ?? item.masach ?? 0);
+        if (bookId > 0 && Array.isArray(sachList)) {
+            const found = sachList.find(s => Number(s.maSach ?? s.MaSach) === bookId);
+            if (found) return found.tieuDe || found.TieuDe;
+        }
+
+        return `Sách #${bookId || '?'}`;
+    };
+
     const matchesDateFilter = (order) => {
         if (!filterDay && !filterMonth && !filterYear) return true;
         const rawDate = order.ngayDatHang || order.NgayDatHang || '';
@@ -185,17 +204,6 @@ function StaffDashboard({ user, onLogout }) {
         return enabled && inTime;
     };
 
-    const formatAudienceLabel = (hang) => {
-        switch (hang) {
-            case 'Vang': return '🥇 Hạng Vàng';
-            case 'Bac': return '🥈 Hạng Bạc';
-            case 'Dong': return '🥉 Hạng Đồng';
-            case 'TatCa':
-            default:
-                return '🌐 Tất cả khách hàng';
-        }
-    };
-
     const getPromoBookIds = (promo) => {
         const dsMaStr = promo?.danhSachMaSach || promo?.DanhSachMaSach || '';
         return dsMaStr
@@ -209,7 +217,6 @@ function StaffDashboard({ user, onLogout }) {
         const title = (tb.tieuDe || tb.TieuDe || '').replace(/^(🔥|🎁|📚)\s*/u, '').trim();
         const content = tb.noiDung || tb.NoiDung || '';
         const ngayTao = tb.ngayTao || tb.NgayTao;
-        const hang = tb.hangApDung || tb.HangApDung || 'TatCa';
 
         const matchedPromo = allPromos.find(p => {
             const pTitle = (p.tieuDe || p.TieuDe || '').trim();
@@ -219,7 +226,6 @@ function StaffDashboard({ user, onLogout }) {
         let tenSachApDung = [];
         if (matchedPromo) {
             const ids = getPromoBookIds(matchedPromo);
-
             if (ids.length > 0) {
                 tenSachApDung = sachList
                     .filter(s => ids.includes(s.maSach || s.MaSach))
@@ -264,8 +270,7 @@ function StaffDashboard({ user, onLogout }) {
             tenSachTang,
             noiDung: content,
             tenSachApDung,
-            hang,
-            hangApDungText: formatAudienceLabel(hang),
+            hangApDungText: '🌐 Tất cả khách hàng',
             thoiGianText: tuNgay && denNgay
                 ? `${new Date(tuNgay).toLocaleDateString('vi-VN')} - ${new Date(denNgay).toLocaleDateString('vi-VN')}`
                 : (ngayTao ? `Đăng ngày ${new Date(ngayTao).toLocaleString('vi-VN')}` : 'Đang áp dụng'),
@@ -288,6 +293,19 @@ function StaffDashboard({ user, onLogout }) {
         if (!customer) return 'ChuaCoHang';
         const cid = customer.maNguoiDung ?? customer.MaNguoiDung;
         const spent = getCustomerCompletedSpent(cid);
+        const tiers = Array.isArray(memberConfig?.mocMoRong) ? memberConfig.mocMoRong : [];
+
+        const matchedExtra = [...tiers]
+            .sort((a, b) => Number(b.soTienMoc ?? b.SoTienMoc ?? 0) - Number(a.soTienMoc ?? a.SoTienMoc ?? 0))
+            .find(t => {
+                const moc = Number(t.soTienMoc ?? t.SoTienMoc ?? 0);
+                return moc > 0 && spent >= moc;
+            });
+
+        if (matchedExtra) {
+            return matchedExtra.maHang || matchedExtra.MaHang;
+        }
+
         const b = Number(memberConfig?.mocBac ?? memberConfig?.MocBac ?? 0);
         const v = Number(memberConfig?.mocVang ?? memberConfig?.MocVang ?? 0);
 
@@ -296,12 +314,31 @@ function StaffDashboard({ user, onLogout }) {
         return 'Dong';
     };
 
+    const getRankDiscountPercent = (rank) => {
+        if (!rank || rank === 'ChuaCoHang') return 0;
+        const tiers = Array.isArray(memberConfig?.mocMoRong) ? memberConfig.mocMoRong : [];
+        const matchedTier = tiers.find(
+            t => String(t.maHang || t.MaHang || '').toLowerCase() === String(rank).toLowerCase()
+        );
+        if (matchedTier) {
+            const pct = Number(matchedTier.phanTramGiamHoaDon ?? matchedTier.PhanTramGiamHoaDon ?? 0);
+            return Math.max(0, Math.min(100, pct));
+        }
+
+        const lower = String(rank).toLowerCase();
+        if (lower === 'vang') return Number(memberConfig?.phanTramGiamVang ?? memberConfig?.PhanTramGiamVang ?? 0);
+        if (lower === 'bac') return Number(memberConfig?.phanTramGiamBac ?? memberConfig?.PhanTramGiamBac ?? 0);
+        if (lower === 'dong') return Number(memberConfig?.phanTramGiamDong ?? memberConfig?.PhanTramGiamDong ?? 0);
+        return 0;
+    };
+
     const formatRankLabel = (rank) => {
         switch (rank) {
             case 'Vang': return '🥇 Hạng Vàng';
             case 'Bac': return '🥈 Hạng Bạc';
             case 'Dong': return '🥉 Hạng Đồng';
-            default: return 'Chưa có hạng';
+            case 'ChuaCoHang': return 'Khách vãng lai';
+            default: return `👑 ${rank}`;
         }
     };
 
@@ -336,21 +373,7 @@ function StaffDashboard({ user, onLogout }) {
         c => String(c.maNguoiDung || c.MaNguoiDung) === String(selectedCustomerId)
     );
     const customerRank = resolveCustomerRank(selectedCustomer);
-
-    const getRankLevel = (rank) => {
-        switch (rank) {
-            case 'Dong': return 1;
-            case 'Bac': return 2;
-            case 'Vang': return 3;
-            default: return 0;
-        }
-    };
-
-    const isRankEligible = (hangApDung) => {
-        const target = hangApDung || 'TatCa';
-        if (target === 'TatCa' || target === 'ChuaCoHang') return true;
-        return getRankLevel(customerRank) >= getRankLevel(target);
-    };
+    const posRankDiscountPct = selectedCustomer ? getRankDiscountPercent(customerRank) : 0;
 
     const getActivePrice = (sach) => {
         const giaBan = Number(sach.giaBan ?? sach.GiaBan ?? 0);
@@ -400,14 +423,15 @@ function StaffDashboard({ user, onLogout }) {
         }).filter(Boolean));
     };
 
-    // Tiền sách khách thực mua tại quầy (quà tặng 0 VNĐ)
     const totalPosAmount = posCart.reduce((sum, item) => {
         const price = Number(item.giaBan ?? item.GiaBan ?? 0);
         const qty = Number(item.soLuong ?? item.SoLuong ?? 0);
         return sum + (price * qty);
     }, 0);
 
-    // Tự động tính quà tặng khi mua đủ X cuốn sách điều kiện (tặng Y cuốn sách do Admin chọn)
+    const posRankDiscountAmount = Math.round((totalPosAmount * posRankDiscountPct) / 100);
+    const finalPosPayableAmount = Math.max(0, totalPosAmount - posRankDiscountAmount);
+
     const posGiftItems = (() => {
         if (!Array.isArray(posCart) || posCart.length === 0 || !Array.isArray(activePromos)) return [];
 
@@ -417,8 +441,7 @@ function StaffDashboard({ user, onLogout }) {
             const loai = p.loaiKhuyenMai || p.LoaiKhuyenMai;
             const mua = Number(p.soLuongMua ?? p.SoLuongMua ?? 0);
             const tang = Number(p.soLuongTang ?? p.SoLuongTang ?? 0);
-            const hang = p.hangApDung || p.HangApDung || 'TatCa';
-            return loai === 'MuaXTangY' && mua > 0 && tang > 0 && isRankEligible(hang);
+            return loai === 'MuaXTangY' && mua > 0 && tang > 0;
         });
 
         const validPromo = eligibleMuaXTangY.find(p => {
@@ -463,7 +486,7 @@ function StaffDashboard({ user, onLogout }) {
     })();
 
     const numericTienKhachDua = Math.max(0, parseFloat(tienKhachDua) || 0);
-    const tienThoiLai = numericTienKhachDua - totalPosAmount;
+    const tienThoiLai = numericTienKhachDua - finalPosPayableAmount;
 
     const handleCheckoutPos = async () => {
         if (posCart.length === 0) {
@@ -471,7 +494,7 @@ function StaffDashboard({ user, onLogout }) {
             return;
         }
 
-        if (paymentMethod === 'TIEN_MAT' && numericTienKhachDua < totalPosAmount) {
+        if (paymentMethod === 'TIEN_MAT' && numericTienKhachDua < finalPosPayableAmount) {
             alert('⚠️ Tiền khách đưa chưa đủ để thanh toán hóa đơn!');
             return;
         }
@@ -494,7 +517,7 @@ function StaffDashboard({ user, onLogout }) {
         const payload = {
             maNguoiDung: selectedCustomerId ? parseInt(selectedCustomerId, 10) : null,
             maNhanVien: staffId,
-            tongTien: totalPosAmount,
+            tongTien: finalPosPayableAmount,
             phuongThucThanhToan: paymentMethod,
             chiTietDonHangs
         };
@@ -559,6 +582,8 @@ function StaffDashboard({ user, onLogout }) {
     };
 
     const filteredSach = sachList.filter(s => {
+        const isVisible = (s.dangHienThi ?? s.DangHienThi ?? true) !== false;
+        if (!isVisible) return false;
         const title = s.tieuDe || s.TieuDe || '';
         return title.toLowerCase().includes(searchTerm.toLowerCase());
     });
@@ -583,14 +608,11 @@ function StaffDashboard({ user, onLogout }) {
     const activeStaffNotiCount = enrichedStaffNoti.filter(x => x.detail.isActive).length;
     const stoppedStaffNotiCount = enrichedStaffNoti.filter(x => !x.detail.isActive).length;
 
-    const filteredStaffNoti = enrichedStaffNoti.filter(({ detail }) => {
-        const matchesRank = staffNotiRankFilter === 'ALL' || detail.hang === staffNotiRankFilter;
-        const matchesStatus =
-            staffNotiStatusFilter === 'ALL' ||
-            (staffNotiStatusFilter === 'ACTIVE' && detail.isActive) ||
-            (staffNotiStatusFilter === 'EXPIRED_OR_STOPPED' && !detail.isActive);
-        return matchesRank && matchesStatus;
-    });
+    const displayedStaffNoti = enrichedStaffNoti.filter(({ detail }) =>
+        staffNotiStatusFilter === 'ALL' ||
+        (staffNotiStatusFilter === 'ACTIVE' && detail.isActive) ||
+        (staffNotiStatusFilter === 'EXPIRED_OR_STOPPED' && !detail.isActive)
+    );
 
     const isOrderToday = (o) => {
         const dateStr = o.ngayDatHang || o.NgayDatHang || '';
@@ -749,8 +771,7 @@ function StaffDashboard({ user, onLogout }) {
                                                 <td style={{ padding: '10px' }}>{orderType}</td>
                                                 <td style={{ padding: '10px' }}>
                                                     {items.map((item, i) => {
-                                                        const sachNav = item.maSachNavigation || item.MaSachNavigation;
-                                                        const tenSach = (sachNav ? (sachNav.tieuDe || sachNav.TieuDe) : null) || item.tieuDe || item.TieuDe || `Sách #${item.maSach || item.MaSach}`;
+                                                        const tenSach = getOrderItemBookTitle(item);
                                                         const sl = item.soLuong || item.SoLuong || item.soluong || 0;
                                                         return (
                                                             <div key={i}>• {tenSach} (SL: {sl})</div>
@@ -780,7 +801,7 @@ function StaffDashboard({ user, onLogout }) {
                 </div>
             )}
 
-            {/* Modal Tổng Hợp Chương Trình / Thông Báo Admin Phát (Vàng, Bạc, Đồng, Tất cả) */}
+            {/* Modal Thông Báo Từ Admin (đã rút gọn) */}
             {showStaffNotiModal && (
                 <div
                     className="no-print"
@@ -789,15 +810,10 @@ function StaffDashboard({ user, onLogout }) {
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        style={{ backgroundColor: 'white', padding: '24px', borderRadius: '10px', width: '660px', maxWidth: '94vw', maxHeight: '86vh', overflowY: 'auto', boxShadow: '0 8px 24px rgba(0,0,0,0.25)' }}
+                        style={{ backgroundColor: 'white', padding: '20px', borderRadius: '10px', width: '540px', maxWidth: '92vw', maxHeight: '82vh', overflowY: 'auto', boxShadow: '0 8px 24px rgba(0,0,0,0.25)' }}
                     >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px', marginBottom: '14px' }}>
-                            <div>
-                                <h3 style={{ margin: 0, fontSize: '18px', color: '#1e3c72' }}>📢 Chương Trình & Thông Báo Từ Admin</h3>
-                                <p style={{ margin: '3px 0 0 0', fontSize: '12px', color: '#64748b' }}>
-                                    Nhấp vào từng thông báo để xem chi tiết ưu đãi, sách tặng và thời gian hiệu lực.
-                                </p>
-                            </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', marginBottom: '12px' }}>
+                            <h3 style={{ margin: 0, fontSize: '16px', color: '#1e3c72' }}>📢 Thông Báo Từ Admin</h3>
                             <button
                                 type="button"
                                 onClick={() => setShowStaffNotiModal(false)}
@@ -807,12 +823,11 @@ function StaffDashboard({ user, onLogout }) {
                             </button>
                         </div>
 
-                        {/* Lọc trạng thái áp dụng / dừng hoặc hết hạn */}
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
                             {[
                                 { key: 'ALL', label: `Tất cả (${enrichedStaffNoti.length})` },
-                                { key: 'ACTIVE', label: `🟢 Đang áp dụng (${activeStaffNotiCount})` },
-                                { key: 'EXPIRED_OR_STOPPED', label: `⏹️ Đã dừng / Hết hạn (${stoppedStaffNotiCount})` }
+                                { key: 'ACTIVE', label: `Đang áp dụng (${activeStaffNotiCount})` },
+                                { key: 'EXPIRED_OR_STOPPED', label: `Đã dừng / Hết hạn (${stoppedStaffNotiCount})` }
                             ].map(st => {
                                 const active = staffNotiStatusFilter === st.key;
                                 return (
@@ -821,7 +836,7 @@ function StaffDashboard({ user, onLogout }) {
                                         type="button"
                                         onClick={() => setStaffNotiStatusFilter(st.key)}
                                         style={{
-                                            padding: '6px 12px',
+                                            padding: '5px 11px',
                                             borderRadius: '6px',
                                             border: 'none',
                                             cursor: 'pointer',
@@ -837,45 +852,13 @@ function StaffDashboard({ user, onLogout }) {
                             })}
                         </div>
 
-                        {/* Lọc theo hạng thành viên */}
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                            {[
-                                { key: 'ALL', label: 'Mọi hạng' },
-                                { key: 'TatCa', label: '🌐 Tất cả khách' },
-                                { key: 'Vang', label: '🥇 Hạng Vàng' },
-                                { key: 'Bac', label: '🥈 Hạng Bạc' },
-                                { key: 'Dong', label: '🥉 Hạng Đồng' }
-                            ].map(tab => {
-                                const active = staffNotiRankFilter === tab.key;
-                                return (
-                                    <button
-                                        key={tab.key}
-                                        type="button"
-                                        onClick={() => setStaffNotiRankFilter(tab.key)}
-                                        style={{
-                                            padding: '5px 12px',
-                                            borderRadius: '6px',
-                                            border: 'none',
-                                            cursor: 'pointer',
-                                            fontSize: '12px',
-                                            fontWeight: 'bold',
-                                            backgroundColor: active ? '#1e3c72' : '#f1f5f9',
-                                            color: active ? 'white' : '#334155'
-                                        }}
-                                    >
-                                        {tab.label}
-                                    </button>
-                                );
-                            })}
-                        </div>
-
-                        {filteredStaffNoti.length === 0 ? (
-                            <p style={{ textAlign: 'center', color: '#64748b', padding: '24px 0', fontStyle: 'italic' }}>
-                                Không có thông báo nào thuộc bộ lọc này.
+                        {displayedStaffNoti.length === 0 ? (
+                            <p style={{ textAlign: 'center', color: '#64748b', padding: '18px 0', fontSize: '13px' }}>
+                                Không có thông báo nào.
                             </p>
                         ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                {filteredStaffNoti.map(({ raw, detail }, idx) => {
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                {displayedStaffNoti.map(({ raw, detail }, idx) => {
                                     const tbId = raw.maThongBao || raw.MaThongBao || idx;
                                     const title = raw.tieuDe || raw.TieuDe || 'Thông báo';
                                     const content = raw.noiDung || raw.NoiDung || '';
@@ -886,47 +869,46 @@ function StaffDashboard({ user, onLogout }) {
                                             key={tbId}
                                             onClick={() => setSelectedStaffNotiDetail(detail)}
                                             style={{
-                                                padding: '12px 14px',
+                                                padding: '10px 12px',
                                                 borderRadius: '8px',
                                                 border: '1px solid #e2e8f0',
                                                 backgroundColor: detail.isActive ? '#f8fafc' : '#fef2f2',
                                                 cursor: 'pointer'
                                             }}
                                         >
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
-                                                <b style={{ color: '#1e3c72', fontSize: '14px' }}>{title}</b>
-                                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                                    <span style={{
-                                                        fontSize: '11px',
-                                                        fontWeight: 'bold',
-                                                        padding: '3px 8px',
-                                                        borderRadius: '999px',
-                                                        backgroundColor: detail.isActive ? '#dcfce7' : '#fee2e2',
-                                                        color: detail.isActive ? '#166534' : '#991b1b'
-                                                    }}>
-                                                        {detail.statusLabel}
-                                                    </span>
-                                                    <span style={{ fontSize: '11px', fontWeight: 'bold', padding: '3px 8px', borderRadius: '999px', backgroundColor: '#e0f2fe', color: '#0369a1' }}>
-                                                        {detail.hangApDungText}
-                                                    </span>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                                                <b style={{ color: '#1e3c72', fontSize: '13px' }}>{title}</b>
+                                                <span style={{
+                                                    fontSize: '11px',
+                                                    fontWeight: 'bold',
+                                                    padding: '2px 8px',
+                                                    borderRadius: '999px',
+                                                    backgroundColor: detail.isActive ? '#dcfce7' : '#fee2e2',
+                                                    color: detail.isActive ? '#166534' : '#991b1b',
+                                                    whiteSpace: 'nowrap'
+                                                }}>
+                                                    {detail.isActive ? 'Đang áp dụng' : 'Đã dừng / Hết hạn'}
+                                                </span>
+                                            </div>
+                                            {content && (
+                                                <p style={{ margin: '4px 0', fontSize: '12px', color: '#475569' }}>{content}</p>
+                                            )}
+                                            {ngayTao && (
+                                                <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                    {new Date(ngayTao).toLocaleString('vi-VN')}
                                                 </div>
-                                            </div>
-                                            <p style={{ margin: '4px 0 6px 0', fontSize: '13px', color: '#334155', lineHeight: '1.45' }}>{content}</p>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: '#64748b' }}>
-                                                <span>{ngayTao ? `🕒 ${new Date(ngayTao).toLocaleString('vi-VN')}` : ''}</span>
-                                                <span style={{ color: '#2563eb', fontWeight: '600' }}>Bấm để xem chi tiết →</span>
-                                            </div>
+                                            )}
                                         </div>
                                     );
                                 })}
                             </div>
                         )}
 
-                        <div style={{ marginTop: '16px', textAlign: 'right' }}>
+                        <div style={{ marginTop: '14px', textAlign: 'right' }}>
                             <button
                                 type="button"
                                 onClick={() => setShowStaffNotiModal(false)}
-                                style={{ backgroundColor: '#1e3c72', color: 'white', border: 'none', padding: '8px 18px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
+                                style={{ backgroundColor: '#1e3c72', color: 'white', border: 'none', padding: '7px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer', fontSize: '13px' }}
                             >
                                 Đóng
                             </button>
@@ -1115,9 +1097,10 @@ function StaffDashboard({ user, onLogout }) {
                                         const cid = c.maNguoiDung || c.MaNguoiDung;
                                         const cName = c.hoTen || c.HoTen;
                                         const cRank = resolveCustomerRank(c);
+                                        const cDiscount = getRankDiscountPercent(cRank);
                                         return (
                                             <option key={cid} value={cid}>
-                                                #{cid} - {cName} ({formatRankLabel(cRank)})
+                                                #{cid} - {cName} ({formatRankLabel(cRank)}{cDiscount > 0 ? ` • Giảm ${cDiscount}%` : ''})
                                             </option>
                                         );
                                     })}
@@ -1125,11 +1108,11 @@ function StaffDashboard({ user, onLogout }) {
 
                                 {!selectedCustomerId ? (
                                     <div style={{ marginTop: '5px', fontSize: '12px', color: '#64748b' }}>
-                                        Khách hàng: <b>Khách vãng lai</b>
+                                        Khách hàng: <b>Khách vãng lai</b> (Giảm hạng: <b>0%</b>)
                                     </div>
                                 ) : selectedCustomer && (
                                     <div style={{ marginTop: '5px', fontSize: '12px', color: '#15803d', fontWeight: '600' }}>
-                                        Khách hàng: #{selectedCustomer.maNguoiDung ?? selectedCustomer.MaNguoiDung} - {selectedCustomer.hoTen || selectedCustomer.HoTen} ({formatRankLabel(customerRank)})
+                                        Khách hàng: #{selectedCustomer.maNguoiDung ?? selectedCustomer.MaNguoiDung} - {selectedCustomer.hoTen || selectedCustomer.HoTen} ({formatRankLabel(customerRank)} • Giảm {posRankDiscountPct}%)
                                     </div>
                                 )}
                             </div>
@@ -1196,9 +1179,21 @@ function StaffDashboard({ user, onLogout }) {
                                 </select>
                             </div>
 
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '15px', marginBottom: '6px', borderTop: '2px solid #eee', paddingTop: '8px' }}>
-                                <b>Tổng cộng:</b>
-                                <b style={{ color: '#e63946' }}>{totalPosAmount.toLocaleString()} VNĐ</b>
+                            <div style={{ borderTop: '2px solid #eee', paddingTop: '8px', marginBottom: '8px', display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
+                                    <span>Tiền sách:</span>
+                                    <b>{totalPosAmount.toLocaleString()} VNĐ</b>
+                                </div>
+                                {posRankDiscountPct > 0 && (
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d', fontWeight: '600' }}>
+                                        <span>Giảm hạng thành viên (-{posRankDiscountPct}%):</span>
+                                        <span>-{posRankDiscountAmount.toLocaleString()} VNĐ</span>
+                                    </div>
+                                )}
+                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '15px', marginTop: '2px' }}>
+                                    <b>Tổng thanh toán:</b>
+                                    <b style={{ color: '#e63946' }}>{finalPosPayableAmount.toLocaleString()} VNĐ</b>
+                                </div>
                             </div>
 
                             {paymentMethod === 'TIEN_MAT' && (
@@ -1453,12 +1448,11 @@ function StaffDashboard({ user, onLogout }) {
                                                         <span style={{ color: '#888', fontStyle: 'italic' }}>Không có chi tiết</span>
                                                     ) : (
                                                         items.map((item, idx) => {
-                                                            const sachNav = item.maSachNavigation || item.MaSachNavigation;
-                                                            const tenSach = (sachNav ? (sachNav.tieuDe || sachNav.TieuDe) : null) || item.tieuDe || item.TieuDe || `Sách #${item.maSach || item.MaSach}`;
+                                                            const tenSach = getOrderItemBookTitle(item);
                                                             const soLuong = item.soLuong || item.SoLuong || item.soluong || 0;
                                                             return (
                                                                 <div key={idx} style={{ marginBottom: '3px', lineHeight: '1.4' }}>
-                                                                    • {tenSach} (<b style={{ color: '#28a745' }}>SL: {soLuong}</b>)
+                                                                    - {tenSach} (<b style={{ color: '#28a745' }}>SL: {soLuong}</b>)
                                                                 </div>
                                                             );
                                                         })

@@ -172,10 +172,10 @@ namespace bansach.Controllers
                 }
 
                 var globalSoldDict = await _context.ChiTietDonHangs
-    .Where(ct => ct.MaSach != null && ct.MaDonHangNavigation != null && ct.MaDonHangNavigation.TrangThaiDonHang == "HoanThanh")
-    .GroupBy(ct => ct.MaSach!.Value)
-    .Select(g => new { MaSach = g.Key, TongBan = g.Sum(x => x.SoLuong) })
-    .ToDictionaryAsync(x => x.MaSach, x => x.TongBan);
+                    .Where(ct => ct.MaSach != null && ct.MaDonHangNavigation != null && ct.MaDonHangNavigation.TrangThaiDonHang == "HoanThanh")
+                    .GroupBy(ct => ct.MaSach!.Value)
+                    .Select(g => new { MaSach = g.Key, TongBan = g.Sum(x => x.SoLuong) })
+                    .ToDictionaryAsync(x => x.MaSach, x => x.TongBan);
 
                 var globalViewDict = await _context.LichSuXemSaches
                     .GroupBy(ls => ls.MaSach)
@@ -193,6 +193,7 @@ namespace bansach.Controllers
                     .ToDictionaryAsync(x => x.MaSach, x => new { x.AvgSao, x.SoLuot });
 
                 var rawBooks = await _context.Saches
+                    .Where(s => s.DangHienThi)
                     .Include(s => s.TheLoais)
                     .Include(s => s.TacGias)
                     .ToListAsync();
@@ -302,7 +303,12 @@ namespace bansach.Controllers
                     "Chép NGUYÊN VĂN 100% chính tả và dấu thanh của tên sách (TieuDe) và giá từ danh sách [Sách ứng viên], tuyệt đối không tự đổi dấu hay bịa sách/giá ngoài danh sách. " +
                     "Trong mỗi sách ứng viên có cả số liệu toàn cửa hàng (TongDaBanToanShop, TongLuotXemToanShop, DiemSaoTrungBinh, TongLuotDanhGia, MoTa) lẫn trạng thái riêng của khách (KhachDaMua). " +
                     "Luôn chọn ra 2-3 cuốn phù hợp nhất từ [Sách ứng viên] để gợi ý; nếu cuốn đó có KhachDaMua = true thì ghi rõ khách đã mua nhưng vẫn hợp sở thích, không tự từ chối khi danh sách vẫn có sách liên quan. " +
-                    "Gợi ý tối đa 2-3 cuốn bằng tiếng Việt, nêu rõ tên sách, giá áp dụng (ghi rõ nếu đang khuyến mãi) và lý do ngắn gọn.";
+                    "QUY TẮC ĐỊNH DẠNG BẮT BUỘC: Tuyệt đối KHÔNG dùng bảng Markdown (không dùng ký tự '|'), KHÔNG dùng dấu '**', KHÔNG dùng ký tự '>' hoặc '#'. " +
+                    "Với mỗi cuốn sách gợi ý, trình bày gọn theo từng dòng riêng biệt đúng mẫu sau (cách nhau 1 dòng trống giữa các cuốn):\n" +
+                    "Tên sách: <TieuDe>\n" +
+                    "Giá áp dụng: <giá hiệu lực, ghi rõ nếu đang giảm giá>\n" +
+                    "Trạng thái: <Đã mua hoặc Chưa mua>\n" +
+                    "Lý do gợi ý: <1-2 câu ngắn gọn>";
 
                 string userPrompt =
                     $"Hành vi riêng của khách đang hỏi:\n" +
@@ -420,7 +426,7 @@ namespace bansach.Controllers
             for (int i = 0; i < lines.Length; i++)
             {
                 string line = lines[i].Trim();
-                if (line.StartsWith("📚") || line.StartsWith("- ") || line.StartsWith("• "))
+                if (line.StartsWith("Tên sách:", StringComparison.OrdinalIgnoreCase) || line.StartsWith("📚") || line.StartsWith("- ") || line.StartsWith("• "))
                 {
                     foreach (var b in books)
                     {
@@ -430,8 +436,10 @@ namespace bansach.Controllers
                         int matchCount = titleWords.Count(w => w.Length >= 2 && line.Contains(w, StringComparison.OrdinalIgnoreCase));
                         if (titleWords.Length >= 3 && matchCount >= titleWords.Length - 1)
                         {
-                            if (line.StartsWith("📚"))
-                                lines[i] = $"📚 {b.TieuDe}";
+                            if (line.StartsWith("Tên sách:", StringComparison.OrdinalIgnoreCase))
+                                lines[i] = $"Tên sách: {b.TieuDe}";
+                            else if (line.StartsWith("📚"))
+                                lines[i] = $"Tên sách: {b.TieuDe}";
                             break;
                         }
                     }

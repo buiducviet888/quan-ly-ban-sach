@@ -1,5 +1,13 @@
 ﻿import { useState, useEffect, useRef } from 'react';
 
+const resolveImageSrc = (raw) => {
+    if (!raw) return '';
+    if (raw.startsWith('data:image') || raw.startsWith('http') || raw.startsWith('/')) {
+        return raw;
+    }
+    return `/${raw}`;
+};
+
 function SachDetail({ maSach, onBack, user, onLogout, cart, setCart }) {
     const [sach, setSach] = useState(null);
     const [soLuongMua, setSoLuongMua] = useState(1);
@@ -124,6 +132,7 @@ function SachDetail({ maSach, onBack, user, onLogout, cart, setCart }) {
     const publishYear = sach.namXuatBan ?? sach.NamXuatBan;
     const viewCount = sach.soLuotXem ?? sach.SoLuotXem ?? 0;
     const soldCount = sach.tongSoLuongBan ?? sach.TongSoLuongBan ?? 0;
+    const coverSrc = resolveImageSrc(sach.anhBia || sach.AnhBia);
 
     return (
         <div style={{ fontFamily: 'Segoe UI, Tahoma, Geneva, Verdana, sans-serif', backgroundColor: '#f4f6f9', minHeight: '100vh', padding: '20px' }}>
@@ -134,7 +143,7 @@ function SachDetail({ maSach, onBack, user, onLogout, cart, setCart }) {
             {/* Khung thông tin chi tiết sách */}
             <div style={{ maxWidth: '900px', margin: '0 auto', backgroundColor: 'white', padding: '30px', borderRadius: '10px', boxShadow: '0 4px 10px rgba(0,0,0,0.05)', display: 'flex', gap: '30px', marginBottom: '30px' }}>
                 <div style={{ width: '250px', height: '350px', backgroundColor: '#e9ecef', display: 'flex', justifyContent: 'center', alignItems: 'center', borderRadius: '8px', overflow: 'hidden' }}>
-                    {sach.anhBia ? <img src={sach.anhBia.startsWith('http') ? sach.anhBia : `/${sach.anhBia}`} alt={sach.tieuDe} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span>Chưa có ảnh bìa</span>}
+                    {coverSrc ? <img src={coverSrc} alt={sach.tieuDe} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span>Chưa có ảnh bìa</span>}
                 </div>
 
                 <div style={{ flex: 1 }}>
